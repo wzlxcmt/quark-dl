@@ -1,5 +1,11 @@
 # quark-dl · 夸克网盘分享直链下载器
 
+[![Release](https://img.shields.io/github/v/release/wzlxcmt/quark-dl?label=release&color=2ea44f)](https://github.com/wzlxcmt/quark-dl/releases/latest)
+[![Download](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E6%9C%80%E6%96%B0%E7%89%88-2ea44f?logo=github&logoColor=white)](https://github.com/wzlxcmt/quark-dl/releases/latest)
+[![Platform](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%2F11%20x64-0078D6?logo=windows&logoColor=white)](https://github.com/wzlxcmt/quark-dl/releases/latest)
+
+**[⬇️ 下载最新版](https://github.com/wzlxcmt/quark-dl/releases/latest)**（约 2.4 MB）· 解压后双击 `开始下载.cmd`
+
 把一个夸克分享链接变成 **CDN 直链**，再用 aria2 多线程拉下来。全程在本机跑，不经过任何第三方服务器。
 
 面向 Windows 双击党：解压 → 双击 `开始下载.cmd` → 扫码登录一次 → 粘贴链接 → 下完自动打开目录。
