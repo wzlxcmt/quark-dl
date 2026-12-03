@@ -1,0 +1,67 @@
+夸克网盘 一键下载（分享版）
+=================================
+
+怎么用
+------
+1. 先解压到一个你能写的地方：桌面 / 文档 / D 盘都行。
+   （不要直接在压缩包里双击，也不要放 C:\Program Files）
+2. 双击「开始下载.cmd」
+3. 第一次会让你登录：弹出的浏览器窗口里扫码登录夸克（约 1 分钟），
+   登录成功后窗口会自己关掉，登录态存进 cookie.txt，之后不用再登。
+4. 按提示粘贴分享链接 → 输入提取码（没有就直接回车）→ 输入保存目录（回车用默认）。
+5. 下完会自动打开保存目录。
+
+系统要求
+--------
+| 项 | 要求 |
+|---|---|
+| 系统 | Windows 10 / 11，64 位 |
+| PowerShell | 5.1 及以上（系统自带，不用装） |
+| 浏览器 | Edge 或 Chrome（Win10/11 自带 Edge 就够；夸克接口只认浏览器） |
+| 网络 | 能访问 pan.quark.cn、drive-h.quark.cn 和阿里 CDN |
+| 权限 | 普通用户即可，不需要管理员 |
+
+整个文件夹要一起拷，别只拿 cmd。
+
+已知限制（会直接报错或提示的情况）
+----------------------------------
+- 放在 Program Files、只读共享、或直接从 zip 里运行时：脚本会提示"文件夹不可写"或自动把临时目录
+  挪到用户目录。登录态必须能写进 cookie.txt，所以这种环境下请先复制到桌面/文档再跑。
+- 纯 32 位 Windows：自带的 aria2c 是 64 位，跑不了，启动时就会提示。
+- 企业组策略把 PowerShell 锁成 ConstrainedLanguage / AllSigned：启动时的环境检查会指出来。
+- 开着代理软件（Clash / v2ray 等）：脚本走浏览器通道，跟随系统代理，正常可用；
+  但如果代理只对部分域名生效、"夸克走直连"的规则又配错，会表现为取直链失败。
+
+文件夹里都是什么
+----------------
+开始下载.cmd      ← 双击这个（会先解除"来自 Internet"标记）
+quark-one.ps1     环境检查 / 登录态检查 / 自动登录 / 调度
+quark-dl.ps1      下载核心（转存 → 直链 → aria2）
+aria2.conf        aria2 参数
+tools\aria2c.exe  便携 aria2，免安装
+cookie.txt        登录后自动生成（等于账号凭证，别外传）
+.login-profile\   登录用的浏览器 profile（下次免登录，可删）
+.cdp-profile\     取直链用的浏览器 profile（可删）
+.dl_tmp\          临时下载目录，下完自动清空（可删）
+
+常见问题
+--------
+- 提示「登录态已失效」：重跑就行，会再弹一次登录。
+- 卡在「等待登录」：确认窗口里已经登录成功（能看到网盘文件列表），扫码后要等几秒。
+- 下载 0 字节 / 403：直链有效期 30–120 分钟，重跑一次会重新取链。
+- 提示空间不足（23018）：先去自己网盘清一下，脚本会先把文件转存到你网盘根目录再取链。
+- 杀软拦截 powershell 或 aria2c：加白名单即可，脚本只在本机读写文件，不联网上传。
+- 换了电脑 / 换了号：删掉 cookie.txt 和 .login-profile，重跑。
+- 屏幕一闪就没了：把「开始下载.cmd」拖进命令行窗口运行，能看到完整报错。
+
+命令行用法（可选）
+------------------
+  powershell -ExecutionPolicy Bypass -File quark-one.ps1 -ShareUrl "https://pan.quark.cn/s/xxxx" -Passcode "abcd" -OutDir "D:\下载"
+  powershell -ExecutionPolicy Bypass -File quark-one.ps1 -ForceLogin          # 强制重新登录
+  powershell -ExecutionPolicy Bypass -File quark-dl.ps1 -SelfCheck            # 只做环境体检
+  powershell -ExecutionPolicy Bypass -File quark-dl.ps1 -Check                # 只验证登录态
+
+注意
+----
+分享文件会先转存到你自己的夸克网盘根目录（夸克没有免转存下载通道），
+下完可以自己去网盘删掉。脚本最后会提示占用了多少空间。

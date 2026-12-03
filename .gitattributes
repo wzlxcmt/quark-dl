@@ -1,0 +1,16 @@
+# 这个仓库全是 Windows 用的东西，脚本行尾必须保持 CRLF。
+# 注意用 -text（原样存储）而不是 text eol=crlf：
+#   - text eol=crlf 会在仓库里存 LF，只在 checkout 时转回来；
+#     而 GitHub 的 "Download ZIP" 是直接打包仓库内容的，别人下 zip 拿到 LF 的 .cmd，
+#     cmd.exe 解析会错位（实测报错：'ocal' is not recognized as an internal or external command）。
+#   - -text 让 git 不做任何行尾转换，存进去是什么、下下来就是什么。
+* text=auto
+
+*.cmd  -text
+*.ps1  -text
+*.conf -text
+*.txt  -text
+*.md   -text
+
+# 二进制，别让 git 碰
+*.exe  binary

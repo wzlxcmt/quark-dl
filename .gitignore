@@ -1,0 +1,18 @@
+# 登录态与运行产物（绝对不能提交）
+cookie.txt
+cookie.txt.bak
+.stoken_cache.json
+
+# 浏览器 profile（几万个小文件，且含登录态）
+.login-profile/
+.cdp-profile/
+.edge-profile/
+
+# 临时下载与输出
+.dl_tmp/
+downloads/
+.run_*
+
+# 备份与日志
+*.bak
+*.log
