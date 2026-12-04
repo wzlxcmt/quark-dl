@@ -69,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File .\quark-dl.ps1 -Check      # 输出 COO
 | `-OutDir` | `文档\夸克下载` | 保存目录 |
 | `-Threads` | 16 | 单文件并发连接数 |
 | `-Jobs` | 3 | 同时下载几个文件 |
-| `-MaxFiles` | 0 | 只下前 N 个（在转存**之前**裁剪，不会白占网盘） |
+| `-MaxFiles` | 0 | 只下前 N 个（在转存**之前**裁剪，不会白占网盘） |<br>| `-MaxFileSizeMB` | 0 | 超过这个大小的文件直接跳过（在转存**之前**过滤，避免转存了却取不到直链，白占网盘） |
 | `-ForceLogin` | 关 | 强制重新登录 |
 
 `quark-dl.ps1`（核心，另有 `-ListOnly` / `-LinkOnly` / `-PdirFid` / `-KeepTemp`）

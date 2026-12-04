@@ -37,6 +37,7 @@ param(
     [int]$Jobs = 3,
     [int]$ChunkSizeMB = 1,
     [int]$MaxFiles = 0,
+    [int]$MaxFileSizeMB = 0,
     [switch]$Flat,
     [switch]$ListOnly,
     [switch]$LinkOnly,
@@ -103,17 +104,24 @@ function Get-SafeName {
 }
 
 function Get-QuarkHint {
-    param($Code)
+    param($Code, $Message)
+    $msg = [string]$Message
     switch ([int]$Code) {
         15000 { return '参数或登录态异常：先跑 -SelfCheck；分享链接确认是 /s/<pwd_id> 形式' }
-        31001 { return 'Cookie 失效：重新复制 __pus / __puus' }
+        31001 { return 'Cookie 失效：重跑一次会自动弹登录，或手动更新 cookie.txt' }
         31002 { return 'Cookie 字段不全：需要 __pus 与 __puus 同时存在' }
         31003 { return '账号凭证过期：重新登录夸克网页版再取 Cookie' }
         41004 { return '直链或分享已失效：重跑一次重新取链' }
-        41006 { return '文件被风控：换时段重试，或先用客户端转存' }
+        41006 {
+            if ($msg -match '不存在') { return '分享不存在或已被删除：检查链接' }
+            return '文件被风控：换时段重试，或先用客户端转存'
+        }
         41008 { return '分享被屏蔽：无法转存' }
         41009 { return '分享需要提取码：补 -Passcode' }
-        23018 { return '网盘空间不足：清理自己网盘后再转存' }
+        23018 {
+            if ($msg -match 'size limit') { return '单文件超过账号的下载大小限制（免费账号通常 1GB）：这一个下不了，其余文件会继续' }
+            return '网盘空间不足：清理自己网盘后再转存'
+        }
         default { return $null }
     }
 }
@@ -356,7 +364,7 @@ function Invoke-QuarkApi {
 
     if ($obj.code -ne 0) {
         if ($AllowError) { return $obj }
-        $hint = Get-QuarkHint $obj.code
+        $hint = Get-QuarkHint $obj.code $obj.message
         $tail = if ($hint) { "  ==> $hint" } else { '' }
         throw "接口异常 code=$($obj.code) msg=$($obj.message)$tail"
     }
@@ -449,7 +457,7 @@ function Invoke-SelfCheck {
             $r = Invoke-QuarkApi -Path ('/file/sort?pr=ucpro&fr=pc&pdir_fid=0&_page=1&_size=1&_fetch_total=1&_t=' + [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) -AllowError -Retry 0
             if ($r.code -eq 0) { Write-Ok ('API 连通  : 正常，账号根目录条目 ' + $r.metadata._total) }
             else {
-                $hint = Get-QuarkHint $r.code
+                $hint = Get-QuarkHint $r.code $r.message
                 if (-not $hint) { $hint = 'Cookie 多半已过期' }
                 Write-Warn2 ('API 连通  : code=' + $r.code + ' msg=' + $r.message + '  ->  ' + $hint)
                 $ok = $false
@@ -589,16 +597,33 @@ function Get-DirectLinks {
     param([string[]]$Fids)
 
     $map = @{}
+    $failed = @{}
     $batch = 40
     for ($i = 0; $i -lt $Fids.Count; $i += $batch) {
         $end = [Math]::Min($i + $batch - 1, $Fids.Count - 1)
         $slice = @($Fids[$i..$end])
-        $r = Invoke-QuarkApi -Method POST -Path '/file/download?pr=ucpro&fr=pc' -Body @{ fids = $slice }
-        foreach ($d in @($r.data)) {
-            if ($d.download_url) { $map[[string]$d.fid] = $d }
+        $r = Invoke-QuarkApi -Method POST -Path '/file/download?pr=ucpro&fr=pc' -Body @{ fids = $slice } -AllowError
+        if ($r.code -eq 0) {
+            foreach ($d in @($r.data)) { if ($d.download_url) { $map[[string]$d.fid] = $d } }
+            continue
+        }
+        # 整批失败时逐个重试：最常见的原因是一批里有个文件超过了账号的下载大小限制，
+        # 不该因为一个 1.8GB 的文件把剩下的小文件全废掉。
+        if ($slice.Count -gt 1) {
+            Write-Warn2 ('批量取链失败（' + $r.message + '），改为逐个重试 ...')
+            foreach ($f in $slice) {
+                $r1 = Invoke-QuarkApi -Method POST -Path '/file/download?pr=ucpro&fr=pc' -Body @{ fids = @($f) } -AllowError
+                if ($r1.code -eq 0) {
+                    foreach ($d in @($r1.data)) { if ($d.download_url) { $map[[string]$d.fid] = $d } }
+                } else {
+                    $failed[$f] = [string]$r1.message
+                }
+            }
+        } else {
+            $failed[$slice[0]] = [string]$r.message
         }
     }
-    return $map
+    return [pscustomobject]@{ Links = $map; Failed = $failed }
 }
 
 # ------------------------------------------------------------------ 兜底下载器
@@ -716,6 +741,19 @@ try {
         if ($ListOnly) { return }
         if ($shareItems.Count -eq 0) { throw '分享内没有可下载文件（提取码错误 / 分享失效 / 只有空目录）' }
 
+        # 超过账号下载上限的文件即使转存成功也取不到直链，白白占网盘空间。
+        # 用 -MaxFileSizeMB 在转存前就挑出来，默认 0 = 不过滤。
+        if ($MaxFileSizeMB -gt 0) {
+            $limitBytes = [double]$MaxFileSizeMB * 1MB
+            $tooBig = @($shareItems | Where-Object { [double]$_.Size -gt $limitBytes })
+            if ($tooBig.Count -gt 0) {
+                Write-Warn2 ('-MaxFileSizeMB ' + $MaxFileSizeMB + '：跳过 ' + $tooBig.Count + ' 个超大文件（不转存、不占网盘）')
+                foreach ($x in $tooBig) { Write-Warn2 ('   跳过 ' + (Format-Size $x.Size) + '  ' + $x.Rel) }
+                $shareItems = @($shareItems | Where-Object { [double]$_.Size -le $limitBytes })
+            }
+            if ($shareItems.Count -eq 0) { throw ('全部文件都超过 ' + $MaxFileSizeMB + ' MB，没有可下载的') }
+        }
+
         # -MaxFiles 在转存之前就裁掉，避免为了下 1 个文件把整个分享都转存进网盘
         if ($MaxFiles -gt 0 -and $shareItems.Count -gt $MaxFiles) {
             $shareItems = @($shareItems | Select-Object -First $MaxFiles)
@@ -778,8 +816,19 @@ try {
 
     # ---------- 3. 取直链
     $fidList = @($final | ForEach-Object { $_.Fid })
-    $linkMap = Get-DirectLinks -Fids $fidList
+    $linkRes = Get-DirectLinks -Fids $fidList
+    $linkMap = $linkRes.Links
     Write-Ok ('直链 ' + $linkMap.Count + ' / ' + $fidList.Count)
+    if ($linkRes.Failed.Count -gt 0) {
+        Write-Warn2 ('有 ' + $linkRes.Failed.Count + ' 个文件取不到直链，将跳过它们、继续下其余文件：')
+        foreach ($fk in $linkRes.Failed.Keys) {
+            $hit = $final | Where-Object { $_.Fid -eq $fk } | Select-Object -First 1
+            $label = if ($hit) { $hit.Rel } else { $fk }
+            $why = [string]$linkRes.Failed[$fk]
+            if ($why -match 'size limit') { $why = '单文件超过账号的下载大小限制' }
+            Write-Warn2 ('   ' + $label + '  ->  ' + $why)
+        }
+    }
 
     # ---------- 4. 生成清单
     $manifest = Join-Path $script:RunDir 'aria2.txt'
@@ -788,7 +837,7 @@ try {
     $usedName = @{}
     $idx = 0
     foreach ($it in $final) {
-        if (-not $linkMap.ContainsKey($it.Fid)) { Write-Warn2 ('无直链: ' + $it.Rel); continue }
+        if (-not $linkMap.ContainsKey($it.Fid)) { continue }
         $d = $linkMap[$it.Fid]
         $rel = Resolve-RelPath $it.Rel
         if ([string]::IsNullOrWhiteSpace($rel)) { $rel = Get-SafeName $it.Name }

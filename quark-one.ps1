@@ -22,6 +22,7 @@ param(
     [int]$Threads = 16,
     [int]$Jobs = 3,
     [int]$MaxFiles = 0,
+    [int]$MaxFileSizeMB = 0,
     [switch]$ForceLogin,
     [switch]$KeepTemp
 )
@@ -284,6 +285,7 @@ try {
                 '-Threads', $Threads, '-Jobs', $Jobs)
     if ($Passcode) { $psArgs += @('-Passcode', $Passcode) }
     if ($MaxFiles -gt 0) { $psArgs += @('-MaxFiles', $MaxFiles) }
+    if ($MaxFileSizeMB -gt 0) { $psArgs += @('-MaxFileSizeMB', $MaxFileSizeMB) }
     if ($KeepTemp) { $psArgs += @('-KeepTemp') }
 
     & powershell @psArgs
