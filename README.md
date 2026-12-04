@@ -109,7 +109,7 @@ CDN 不带 cookie 下载会返回 `412 Precondition Failed`；本机到阿里 CD
 quark-dl.cmd -ShareUrl "https://pan.quark.cn/s/xxx" -UseCurl
 ```
 
-纯 curl 单连接实测 2–3 MB/s，进度条实时显示，下过的文件自动跳过。aria2 正常时不加这个参数就行。
+纯 curl 单连接实测 40 KB/s ～ 2.8 MB/s（随 CDN 限速波动），进度条实时显示，**断线会 `-C -` 续传并自动重连**，已下完的文件自动跳过，适合挂机下大文件。aria2 正常时不加这个参数就行。
 
 ## 大文件（超过 1 GB）
 

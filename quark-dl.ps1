@@ -942,10 +942,21 @@ try {
                 continue
             }
             Write-Info ('  [' + $ci + '/' + $plan.Count + '] ' + $p.FinalRel)
-            & $curlExe -L --retry 3 --retry-delay 2 --retry-all-errors -# `
-                -A $script:UA -H 'Referer: https://pan.quark.cn/' -H ('Cookie: ' + $script:Cookie) `
-                -o $dest $p.Url
-            if ($LASTEXITCODE -ne 0) { Write-Warn2 ('    curl exit=' + $LASTEXITCODE) }
+            $expect = [double]$p.Size
+            for ($try = 1; $try -le 50; $try++) {
+                # -C - 断点续传：断了重跑只补缺的部分，适合挂机下大文件
+                & $curlExe -L -C - --retry 3 --retry-delay 2 -# `
+                    -A $script:UA -H 'Referer: https://pan.quark.cn/' -H ('Cookie: ' + $script:Cookie) `
+                    -o $dest $p.Url
+                $rc = $LASTEXITCODE
+                $len = if (Test-Path -LiteralPath $dest) { (Get-Item -LiteralPath $dest).Length } else { 0 }
+                if ($rc -eq 0 -and ($expect -le 0 -or [Math]::Abs($len - $expect) -lt 1024)) { break }
+                if ($expect -gt 0 -and $len -ge $expect) { break }
+                if ($try -lt 50) {
+                    Write-Warn2 ('    中断（curl=' + $rc + '，已下 ' + (Format-Size $len) + ' / ' + (Format-Size $expect) + '），5 秒后续传')
+                    Start-Sleep -Seconds 5
+                }
+            }
         }
     }
     elseif ($aria) {
