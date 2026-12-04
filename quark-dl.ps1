@@ -43,6 +43,7 @@ param(
     [switch]$LinkOnly,
     [switch]$SelfCheck,
     [switch]$Check,
+    [switch]$UseCurl,
     [switch]$KeepTemp
 )
 
@@ -926,7 +927,28 @@ try {
     # ---------- 5. 下载（先落本地 .dl_tmp）
     $script:DlDir = Resolve-DownloadDir
     $aria = Resolve-Aria2
-    if ($aria) {
+    if ($UseCurl -or -not $aria) {
+        # 纯 curl 逐个下载：有些机器上 aria2c 会去下 manifest 里没有的任务并卡死，
+        # 用 -UseCurl 可以完全绕开它。速度实测 2-3 MB/s（单连接）。
+        if (-not $aria -and -not $UseCurl) { Write-Warn2 '未找到 aria2c，退回 curl 下载' }
+        else { Write-Info 'curl 模式（-UseCurl）' }
+        $curlExe = Get-CurlExe
+        $ci = 0
+        foreach ($p in $plan) {
+            $ci++
+            $dest = Join-Path $script:DlDir $p.TmpName
+            if ((Test-Path -LiteralPath $dest) -and (Get-Item -LiteralPath $dest).Length -gt 0) {
+                Write-Info ('  [' + $ci + '/' + $plan.Count + '] 已存在，跳过 ' + $p.FinalRel)
+                continue
+            }
+            Write-Info ('  [' + $ci + '/' + $plan.Count + '] ' + $p.FinalRel)
+            & $curlExe -L --retry 3 --retry-delay 2 --retry-all-errors -# `
+                -A $script:UA -H 'Referer: https://pan.quark.cn/' -H ('Cookie: ' + $script:Cookie) `
+                -o $dest $p.Url
+            if ($LASTEXITCODE -ne 0) { Write-Warn2 ('    curl exit=' + $LASTEXITCODE) }
+        }
+    }
+    elseif ($aria) {
         Write-Info ('aria2c  (x' + $Threads + ' s' + $Threads + ' k' + $ChunkSizeMB + 'M j' + $Jobs + ') -> ' + $script:DlDir)
         $aconf = Join-Path $script:Root 'aria2.conf'
         $aargs = @(

@@ -101,6 +101,16 @@ CDN 不带 cookie 下载会返回 `412 Precondition Failed`；本机到阿里 CD
 
 另外 aria2 在某些环境下写不了脚本所在盘，所以固定"先下到 `.dl_tmp`，再由 PowerShell 搬走"。
 
+## 下载器选择：aria2 还是 curl
+
+默认用 aria2 多线程。但在部分机器上 aria2 会加载 manifest 里根本没有的任务并卡死（实测独立目录、只有 6 个小文件、带完整 cookie 也能复现）。遇到这种情况加 `-UseCurl`：
+
+```bat
+quark-dl.cmd -ShareUrl "https://pan.quark.cn/s/xxx" -UseCurl
+```
+
+纯 curl 单连接实测 2–3 MB/s，进度条实时显示，下过的文件自动跳过。aria2 正常时不加这个参数就行。
+
 ## 大文件（超过 1 GB）
 
 夸克对**网页端**有单文件 1 GB 的下载限额，超了 `/file/download` 会返回 `code=23018 download file size limit`。
