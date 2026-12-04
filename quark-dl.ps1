@@ -51,6 +51,9 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 
 $script:ApiBase = 'https://drive-h.quark.cn/1/clouddrive'
 $script:UA      = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+# drive-h 的 /file/download 会按 UA 判客户端：网页 UA 单文件超 1GB 一律 23018，
+# 换成夸克客户端 UA 就正常返回直链。直链本身两种 UA 都能下（实测都是 206）。
+$script:ClientUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4 Safari/537.36'
 $script:Root    = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 $script:RunDir  = Join-Path $script:Root ('.run_' + (Get-Date -Format 'yyyyMMdd_HHmmss'))
 $script:OutDir  = if ($OutDir) { $OutDir } else { Join-Path $script:Root 'downloads' }
@@ -593,6 +596,30 @@ function Get-DriveFiles {
 }
 
 # ------------------------------------------------------------------ 直链
+# 用夸克客户端 UA 单独取一个文件的直链，专治网页 UA 的 1GB 限额。
+# 注意：这里走 .NET WebClient 而不是 curl —— 同一个请求用 curl 发会被 drive-h 回 15000，
+# 换成 WebClient / HttpWebRequest 就正常（实测 code=0）。
+function Get-DirectLinkViaClientUA {
+    param([string]$Fid)
+    try {
+        $url = $script:ApiBase + '/file/download?pr=ucpro&fr=pc'
+        $body = (@{ fids = @($Fid) } | ConvertTo-Json -Compress -Depth 5)
+        $wc = New-Object System.Net.WebClient
+        $wc.Encoding = [Text.Encoding]::UTF8
+        $wc.Headers.Add('Cookie', $script:Cookie)
+        $wc.Headers.Add('User-Agent', $script:ClientUA)
+        $wc.Headers.Add('Referer', 'https://pan.quark.cn/')
+        $wc.Headers.Add('Content-Type', 'application/json')
+        try { $resp = $wc.UploadString($url, 'POST', $body) } finally { $wc.Dispose() }
+        $o = $null
+        try { $o = $resp | ConvertFrom-Json } catch { return $null }
+        if ($o.code -ne 0) { return $null }
+        foreach ($d in @($o.data)) { if ($d.download_url) { return $d } }
+        return $null
+    }
+    catch { return $null }
+}
+
 function Get-DirectLinks {
     param([string[]]$Fids)
 
@@ -615,12 +642,33 @@ function Get-DirectLinks {
                 $r1 = Invoke-QuarkApi -Method POST -Path '/file/download?pr=ucpro&fr=pc' -Body @{ fids = @($f) } -AllowError
                 if ($r1.code -eq 0) {
                     foreach ($d in @($r1.data)) { if ($d.download_url) { $map[[string]$d.fid] = $d } }
-                } else {
+                }
+                elseif ([string]$r1.message -match 'size limit') {
+                    # 网页 UA 被 1GB 限额挡住，换客户端 UA 再试一次
+                    $alt = Get-DirectLinkViaClientUA -Fid $f
+                    if ($alt) {
+                        $map[$f] = $alt
+                        Write-Info ('   用客户端 UA 取到了超限文件的直链: ' + $alt.file_name)
+                    } else {
+                        $failed[$f] = [string]$r1.message
+                    }
+                }
+                else {
                     $failed[$f] = [string]$r1.message
                 }
             }
         } else {
-            $failed[$slice[0]] = [string]$r.message
+            if ([string]$r.message -match 'size limit') {
+                $alt = Get-DirectLinkViaClientUA -Fid $slice[0]
+                if ($alt) {
+                    $map[$slice[0]] = $alt
+                    Write-Info ('   用客户端 UA 取到了超限文件的直链: ' + $alt.file_name)
+                } else {
+                    $failed[$slice[0]] = [string]$r.message
+                }
+            } else {
+                $failed[$slice[0]] = [string]$r.message
+            }
         }
     }
     return [pscustomobject]@{ Links = $map; Failed = $failed }
