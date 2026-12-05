@@ -73,9 +73,15 @@ foreach ($line in $lines) {
     }
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    & $curl -L --retry 3 --retry-delay 2 -# -A $UserAgent `
-        -H 'Referer: https://pan.quark.cn/' -H ("Cookie: " + $cookie) `
-        -o $dest $url
+    $curlArgs = @(
+        '--location', '--retry', '3', '--retry-delay', '2', '--progress-bar',
+        '--user-agent', $UserAgent,
+        '--header', 'Referer: https://pan.quark.cn/',
+        '--header', ('Cookie: ' + $cookie),
+        '--output', $dest,
+        $url
+    )
+    & $curl @curlArgs
     $code = $LASTEXITCODE
     $sw.Stop()
 
